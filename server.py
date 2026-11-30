@@ -60,9 +60,12 @@ def get_config():
             "channelUrl": "https://t.me/TargetPro_ai",
             "instagramUsername": "@imamaliev.ads",
             "instagramUrl": "https://instagram.com/imamaliev.ads",
-            "botToken": "9123687890:AAGiLeWOkWszeEt6S1vMLVZ6k1LRrDEGdFY",
+            "botToken": "",
             "publicAppUrl": "https://targetpro-ai.onrender.com"
         }
+    env_token = os.environ.get("BOT_TOKEN", "").strip()
+    if env_token:
+        cfg["botToken"] = env_token
     render_url = os.environ.get("RENDER_EXTERNAL_URL", "").strip()
     if render_url and not cfg.get("publicAppUrl"):
         cfg["publicAppUrl"] = render_url
@@ -410,6 +413,7 @@ def bot_worker_loop():
     print("TargetPro AI Telegram Bot Worker thread started...")
     offset = 0
     last_menu_url = ""
+    last_menu_check = 0
 
     while True:
         try:
@@ -424,7 +428,8 @@ def bot_worker_loop():
             app_url = cfg.get("publicAppUrl", "").strip()
             menu_text = msgs.get("menuButtonText", "⚡ TargetPro AI")
 
-            if app_url and app_url != last_menu_url and app_url.startswith("https://"):
+            now_ts = time.time()
+            if app_url and app_url.startswith("https://") and (now_ts - last_menu_check > 1800 or app_url != last_menu_url):
                 res = tg_api_call(token, "setChatMenuButton", {
                     "menu_button": {
                         "type": "web_app",
@@ -434,7 +439,8 @@ def bot_worker_loop():
                 })
                 if res.get("ok"):
                     last_menu_url = app_url
-                    print(f"Updated Telegram Menu Button to: {app_url}")
+                    last_menu_check = now_ts
+                    print(f"Enforced Telegram Menu Button to: {app_url}")
 
             upd_res = tg_api_call(token, f"getUpdates?offset={offset}&timeout=15")
             if not upd_res.get("ok"):
