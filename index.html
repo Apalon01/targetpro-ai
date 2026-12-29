@@ -1412,7 +1412,7 @@
       isOwner: false,
       isUnlimited: false,
       credits: 0,
-      kaspiPhone: '+7 700 000 00 00',
+      kaspiPhone: '4400 4304 6939 9114',
       kaspiName: 'Жахонгир И.',
       kaspiPayUrl: '',
       plans: [
@@ -1565,7 +1565,7 @@
       if (amountEl && activePlan) amountEl.textContent = `${Number(activePlan.price).toLocaleString('ru-RU')} ₸`;
 
       const phoneEl = document.getElementById('kaspiPhoneText');
-      if (phoneEl) phoneEl.textContent = st.kaspiPhone || '+7 700 000 00 00';
+      if (phoneEl) phoneEl.textContent = st.kaspiPhone || '4400 4304 6939 9114';
       const nameEl = document.getElementById('kaspiNameText');
       if (nameEl) nameEl.textContent = st.kaspiName || 'Жахонгир И.';
       const payLink = document.getElementById('kaspiDirectLink');
@@ -1679,10 +1679,10 @@
       <div id="kaspiPlansList" style="display:flex; flex-direction:column; gap:8px;"></div>
 
       <div class="kaspi-box">
-        <div style="font-size:12px; font-weight:700; color:#991B1B; margin-bottom:4px;">РЕКВИЗИТЫ ДЛЯ ПЕРЕВОДА (KASPI):</div>
+        <div style="font-size:12px; font-weight:700; color:#991B1B; margin-bottom:4px;">НОМЕР КАРТЫ KASPI GOLD:</div>
         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
           <div>
-            <div id="kaspiPhoneText" style="font-size:18px; font-weight:800; color:#1E293B;">+7 700 000 00 00</div>
+            <div id="kaspiPhoneText" style="font-size:18px; font-weight:800; color:#1E293B;">4400 4304 6939 9114</div>
             <div id="kaspiNameText" style="font-size:13px; color:#475569;">Жахонгир И.</div>
           </div>
           <button onclick="copyText(this, document.getElementById('kaspiPhoneText').textContent)" class="btn-soft" style="padding:6px 10px; font-size:12px;">Скопировать</button>

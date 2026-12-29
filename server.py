@@ -139,7 +139,7 @@ def build_user_status(user_id, handle=""):
         "unlimitedUntil": rec["unlimitedUntil"],
         "credits": rec["credits"],
         "unlockedHandles": rec["unlockedHandles"],
-        "kaspiPhone": cfg.get("kaspiPhone", "+7 700 000 00 00"),
+        "kaspiPhone": cfg.get("kaspiPhone", "4400 4304 6939 9114"),
         "kaspiName": cfg.get("kaspiName", "Жахонгир И."),
         "kaspiPayUrl": cfg.get("kaspiPayUrl", ""),
         "plans": list(PLANS.values())
@@ -227,7 +227,7 @@ class TargetProHandler(BaseHTTPRequestHandler):
                 "instagramUsername": cfg.get("instagramUsername", "@imamaliev.ads"),
                 "instagramUrl": cfg.get("instagramUrl", "https://instagram.com/imamaliev.ads"),
                 "publicAppUrl": cfg.get("publicAppUrl", "https://targetpro-ai.onrender.com"),
-                "kaspiPhone": cfg.get("kaspiPhone", "+7 700 000 00 00"),
+                "kaspiPhone": cfg.get("kaspiPhone", "4400 4304 6939 9114"),
                 "kaspiName": cfg.get("kaspiName", "Жахонгир И."),
                 "kaspiPayUrl": cfg.get("kaspiPayUrl", ""),
                 "plans": list(PLANS.values())
