@@ -1,5 +1,10 @@
 ﻿{
     "requireSub": true,
+    "paywallEnabled": true,
+    "ownerId": "727584245",
+    "kaspiPhone": "+7 700 000 00 00",
+    "kaspiName": "Жахонгир И.",
+    "kaspiPayUrl": "",
     "channelUsername": "@TargetPro_ai",
     "channelTitle": "TargetPro AI",
     "channelUrl": "https://t.me/TargetPro_ai",

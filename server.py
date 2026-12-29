@@ -33,6 +33,42 @@ os.makedirs(PDFS_DIR, exist_ok=True)
 CONFIG_PATH = os.path.join(BASE_DIR, "tg-config.json")
 MESSAGES_PATH = os.path.join(BASE_DIR, "tg-messages.json")
 LEADS_PATH = os.path.join(BASE_DIR, "leads.txt")
+USERS_DB_PATH = os.path.join(BASE_DIR, "users-db.json")
+ORDERS_DB_PATH = os.path.join(BASE_DIR, "orders-db.json")
+
+PLANS = {
+    "single": {
+        "id": "single",
+        "title": "1 полный разбор + PDF",
+        "shortTitle": "1 разбор",
+        "price": 1990,
+        "credits": 1,
+        "days": 0,
+        "desc": "Полный разбор одного профиля, киллер-оффер, воронка, хуки Reels и PDF в чат бота"
+    },
+    "pack3": {
+        "id": "pack3",
+        "title": "Пакет «3 разбора»",
+        "shortTitle": "3 разбора",
+        "price": 3990,
+        "credits": 3,
+        "days": 0,
+        "badge": "Хит продаж",
+        "desc": "Разбор своего аккаунта + 2 конкурентов (1 330 ₸ за разбор) + PDF на каждый"
+    },
+    "month": {
+        "id": "month",
+        "title": "Безлимит на 30 дней",
+        "shortTitle": "Безлимит / мес",
+        "price": 4990,
+        "credits": 0,
+        "days": 30,
+        "badge": "Выгодно",
+        "desc": "Неограниченное количество полных разборов и PDF-отчётов на целый месяц"
+    }
+}
+
+DB_LOCK = threading.Lock()
 
 def read_json(path):
     if os.path.exists(path):
@@ -49,6 +85,65 @@ def write_json(path, data):
             json.dump(data, f, ensure_ascii=False, indent=2)
     except Exception:
         pass
+
+def get_owner_id(cfg=None):
+    cfg = cfg or get_config()
+    env_owner = os.environ.get("OWNER_ID", "").strip()
+    if env_owner.isdigit():
+        return int(env_owner)
+    raw = str(cfg.get("ownerId", "727584245")).strip()
+    return int(raw) if raw.isdigit() else 727584245
+
+def get_user_record(user_id):
+    uid = str(user_id or "").strip()
+    if not uid:
+        return {"credits": 0, "unlimitedUntil": 0, "unlockedHandles": []}
+    with DB_LOCK:
+        db = read_json(USERS_DB_PATH)
+        rec = db.get(uid) or {}
+        return {
+            "credits": int(rec.get("credits", 0)),
+            "unlimitedUntil": float(rec.get("unlimitedUntil", 0)),
+            "unlockedHandles": list(rec.get("unlockedHandles", [])),
+            "name": rec.get("name", ""),
+            "username": rec.get("username", "")
+        }
+
+def save_user_record(user_id, rec):
+    uid = str(user_id or "").strip()
+    if not uid:
+        return
+    with DB_LOCK:
+        db = read_json(USERS_DB_PATH)
+        db[uid] = rec
+        write_json(USERS_DB_PATH, db)
+
+def build_user_status(user_id, handle=""):
+    cfg = get_config()
+    uid = str(user_id or "").strip()
+    owner_id = get_owner_id(cfg)
+    is_owner = uid.isdigit() and int(uid) == owner_id
+    rec = get_user_record(uid)
+    now_ts = time.time()
+    is_unlimited = rec["unlimitedUntil"] > now_ts
+    clean_handle = re.sub(r'[^A-Za-z0-9._-]', '', str(handle or "")).lstrip('@').lower()
+    handle_unlocked = bool(clean_handle and clean_handle in [h.lower() for h in rec["unlockedHandles"]])
+    paywall_enabled = bool(cfg.get("paywallEnabled", True))
+    is_pro = (not paywall_enabled) or is_owner or is_unlimited or handle_unlocked
+    return {
+        "ok": True,
+        "paywallEnabled": paywall_enabled,
+        "isOwner": is_owner,
+        "isPro": is_pro,
+        "isUnlimited": is_unlimited,
+        "unlimitedUntil": rec["unlimitedUntil"],
+        "credits": rec["credits"],
+        "unlockedHandles": rec["unlockedHandles"],
+        "kaspiPhone": cfg.get("kaspiPhone", "+7 700 000 00 00"),
+        "kaspiName": cfg.get("kaspiName", "Жахонгир И."),
+        "kaspiPayUrl": cfg.get("kaspiPayUrl", ""),
+        "plans": list(PLANS.values())
+    }
 
 def get_config():
     cfg = read_json(CONFIG_PATH)
@@ -125,14 +220,55 @@ class TargetProHandler(BaseHTTPRequestHandler):
             cfg = get_config()
             public_cfg = {
                 "requireSub": cfg.get("requireSub", True),
+                "paywallEnabled": bool(cfg.get("paywallEnabled", True)),
                 "channelUsername": cfg.get("channelUsername", "@TargetPro_ai"),
                 "channelTitle": cfg.get("channelTitle", "TargetPro AI"),
                 "channelUrl": cfg.get("channelUrl", "https://t.me/TargetPro_ai"),
                 "instagramUsername": cfg.get("instagramUsername", "@imamaliev.ads"),
                 "instagramUrl": cfg.get("instagramUrl", "https://instagram.com/imamaliev.ads"),
-                "publicAppUrl": cfg.get("publicAppUrl", "https://targetpro-ai.onrender.com")
+                "publicAppUrl": cfg.get("publicAppUrl", "https://targetpro-ai.onrender.com"),
+                "kaspiPhone": cfg.get("kaspiPhone", "+7 700 000 00 00"),
+                "kaspiName": cfg.get("kaspiName", "Жахонгир И."),
+                "kaspiPayUrl": cfg.get("kaspiPayUrl", ""),
+                "plans": list(PLANS.values())
             }
             body = json.dumps(public_cfg, ensure_ascii=False).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_cors_headers()
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+
+        # 1b. API: /api/user-status?user_id=...&handle=...
+        if path == "/api/user-status":
+            user_id = query.get("user_id", [""])[0].strip()
+            handle = query.get("handle", [""])[0].strip()
+            status_obj = build_user_status(user_id, handle)
+            body = json.dumps(status_obj, ensure_ascii=False).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_cors_headers()
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+
+        # 1c. API: /api/order-status?order_id=...
+        if path == "/api/order-status":
+            order_id = query.get("order_id", [""])[0].strip()
+            with DB_LOCK:
+                orders = read_json(ORDERS_DB_PATH)
+                order = orders.get(order_id) or {}
+            resp_obj = {
+                "ok": bool(order),
+                "orderId": order_id,
+                "status": order.get("status", "not_found"),
+                "plan": order.get("plan", ""),
+                "handle": order.get("handle", "")
+            }
+            body = json.dumps(resp_obj, ensure_ascii=False).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_cors_headers()
@@ -309,6 +445,145 @@ class TargetProHandler(BaseHTTPRequestHandler):
             self.wfile.write(b'{"error":"Forbidden"}')
             return
 
+        # 6a. Create Kaspi Payment Order (notifies owner with 1-click approve button)
+        if path == "/api/create-order":
+            content_len = int(self.headers.get("Content-Length", 0))
+            post_body = self.rfile.read(content_len).decode("utf-8", "ignore")
+            try:
+                req_data = json.loads(post_body)
+            except Exception:
+                req_data = {}
+
+            plan_id = str(req_data.get("plan", "single")).strip()
+            if plan_id not in PLANS:
+                plan_id = "single"
+            plan = PLANS[plan_id]
+
+            user_id = str(req_data.get("userId", "")).strip()
+            username = str(req_data.get("username", "")).strip().lstrip("@")
+            name = str(req_data.get("name", "Клиент")).strip()
+            raw_handle = str(req_data.get("handle", "")).strip()
+            safe_handle = re.sub(r'[^A-Za-z0-9._-]', '', raw_handle).lstrip("@") or "profile"
+            payer_note = str(req_data.get("payerNote", "")).strip()[:120]
+
+            order_id = f"{datetime.now().strftime('%m%d%H%M%S')}_{user_id[-4:] if len(user_id) >= 4 else '0000'}"
+            order_obj = {
+                "id": order_id,
+                "userId": user_id,
+                "username": username,
+                "name": name,
+                "plan": plan_id,
+                "planTitle": plan["title"],
+                "amount": plan["price"],
+                "credits": plan["credits"],
+                "days": plan["days"],
+                "handle": safe_handle,
+                "payerNote": payer_note,
+                "status": "pending",
+                "createdAt": datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            }
+            with DB_LOCK:
+                orders = read_json(ORDERS_DB_PATH)
+                orders[order_id] = order_obj
+                write_json(ORDERS_DB_PATH, orders)
+
+            log_lead(f"NEW_ORDER: {order_id} | {name} (@{username} id:{user_id}) | {plan['title']} {plan['price']} KZT | @{safe_handle}")
+
+            cfg = get_config()
+            token = cfg.get("botToken", "").strip()
+            owner_id = get_owner_id(cfg)
+            notified_owner = False
+
+            if token:
+                user_line = f"{name}" + (f" (@{username})" if username else "")
+                note_line = f"\n💬 Отправитель / коммент: <b>{payer_note}</b>" if payer_note else ""
+                admin_text = (
+                    f"💰 <b>НОВАЯ ЗАЯВКА НА ОПЛАТУ (Kaspi)</b>\n\n"
+                    f"🧾 Заказ: <code>#{order_id}</code>\n"
+                    f"👤 Клиент: {user_line}\n"
+                    f"🆔 Telegram ID: <code>{user_id or 'браузер'}</code>\n"
+                    f"📦 Тариф: <b>{plan['title']}</b>\n"
+                    f"💵 Сумма: <b>{plan['price']:,} ₸</b>\n"
+                    f"📸 Разбор: @{safe_handle}{note_line}\n\n"
+                    f"Проверьте поступление и нажмите кнопку ниже:"
+                ).replace(",", " ")
+
+                res_admin = tg_api_call(token, "sendMessage", {
+                    "chat_id": owner_id,
+                    "text": admin_text,
+                    "parse_mode": "HTML",
+                    "reply_markup": {
+                        "inline_keyboard": [
+                            [{"text": f"✅ Подтвердить оплату ({plan['price']} ₸)", "callback_data": f"approve_{order_id}"}],
+                            [{"text": "❌ Отклонить", "callback_data": f"reject_{order_id}"}]
+                        ]
+                    }
+                })
+                notified_owner = bool(res_admin.get("ok"))
+
+                if user_id.isdigit():
+                    tg_api_call(token, "sendMessage", {
+                        "chat_id": int(user_id),
+                        "text": (
+                            f"⏳ <b>Заявка #{order_id} принята!</b>\n\n"
+                            f"Тариф: <b>{plan['title']}</b> — <b>{plan['price']} ₸</b>\n"
+                            f"Профиль: @{safe_handle}\n\n"
+                            f"Как только проверим перевод по Kaspi (обычно 1–5 минут), полный разбор откроется автоматически и вы получите сообщение здесь."
+                        ),
+                        "parse_mode": "HTML"
+                    })
+
+            body = json.dumps({
+                "ok": True,
+                "orderId": order_id,
+                "status": "pending",
+                "notifiedOwner": notified_owner
+            }, ensure_ascii=False).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_cors_headers()
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+
+        # 6b. Spend 1 credit to unlock a profile handle permanently
+        if path == "/api/unlock-handle":
+            content_len = int(self.headers.get("Content-Length", 0))
+            post_body = self.rfile.read(content_len).decode("utf-8", "ignore")
+            try:
+                req_data = json.loads(post_body)
+            except Exception:
+                req_data = {}
+
+            user_id = str(req_data.get("userId", "")).strip()
+            raw_handle = str(req_data.get("handle", "")).strip()
+            clean_handle = re.sub(r'[^A-Za-z0-9._-]', '', raw_handle).lstrip("@").lower()
+            status_obj = build_user_status(user_id, clean_handle)
+
+            if status_obj["isPro"]:
+                body = json.dumps(status_obj, ensure_ascii=False).encode("utf-8")
+            elif user_id and status_obj["credits"] > 0 and clean_handle:
+                rec = get_user_record(user_id)
+                rec["credits"] = max(0, rec["credits"] - 1)
+                if clean_handle not in [h.lower() for h in rec["unlockedHandles"]]:
+                    rec["unlockedHandles"].append(clean_handle)
+                save_user_record(user_id, rec)
+                status_obj = build_user_status(user_id, clean_handle)
+                body = json.dumps(status_obj, ensure_ascii=False).encode("utf-8")
+            else:
+                status_obj["ok"] = False
+                status_obj["paymentRequired"] = True
+                body = json.dumps(status_obj, ensure_ascii=False).encode("utf-8")
+
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_cors_headers()
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+
         # 6. PDF Generation & Telegram Delivery
         if path == "/api/export-pdf":
             content_len = int(self.headers.get("Content-Length", 0))
@@ -326,6 +601,29 @@ class TargetProHandler(BaseHTTPRequestHandler):
             smm_digital = req_data.get("smmDigital") or {}
             pdf_base64 = req_data.get("pdfBase64", "")
             html_content = req_data.get("html", "")
+
+            # Paywall check for PDF export
+            u_status = build_user_status(tg_user_id, safe_handle)
+            if not u_status["isPro"]:
+                if tg_user_id and u_status["credits"] > 0:
+                    rec = get_user_record(tg_user_id)
+                    rec["credits"] = max(0, rec["credits"] - 1)
+                    if safe_handle.lower() not in [h.lower() for h in rec["unlockedHandles"]]:
+                        rec["unlockedHandles"].append(safe_handle.lower())
+                    save_user_record(tg_user_id, rec)
+                else:
+                    body = json.dumps({
+                        "ok": False,
+                        "paymentRequired": True,
+                        "message": "PDF доступен в полной версии после оплаты."
+                    }, ensure_ascii=False).encode("utf-8")
+                    self.send_response(402)
+                    self.send_header("Content-Type", "application/json; charset=utf-8")
+                    self.send_cors_headers()
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
 
             stamp_id = datetime.now().strftime("%H%M%S")
             file_name = f"TargetPro-AI-{safe_handle}-{stamp_id}.pdf"
@@ -471,13 +769,153 @@ def bot_worker_loop():
                     cq = upd["callback_query"]
                     is_callback = True
                     callback_id = cq["id"]
-                    chat_id = cq.get("message", {}).get("chat", {}).get("id")
+                    cb_data = cq.get("data", "")
+                    cb_msg = cq.get("message", {})
+                    chat_id = cb_msg.get("chat", {}).get("id")
+                    cb_message_id = cb_msg.get("message_id")
                     user = cq.get("from", {})
                     user_id = user.get("id")
                     first_name = user.get("first_name", first_name)
                     username = user.get("username", "")
 
+                    # Admin 1-click Kaspi payment approval / rejection
+                    owner_id = get_owner_id(cfg)
+                    if cb_data.startswith("approve_") or cb_data.startswith("reject_"):
+                        if user_id != owner_id:
+                            tg_api_call(token, "answerCallbackQuery", {
+                                "callback_query_id": callback_id,
+                                "text": "Только администратор может подтверждать оплату.",
+                                "show_alert": True
+                            })
+                            continue
+
+                        is_approve = cb_data.startswith("approve_")
+                        order_id = cb_data.split("_", 1)[1]
+                        with DB_LOCK:
+                            orders = read_json(ORDERS_DB_PATH)
+                            order = orders.get(order_id)
+                            if order and order.get("status") == "pending":
+                                order["status"] = "approved" if is_approve else "rejected"
+                                order["processedAt"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                                orders[order_id] = order
+                                write_json(ORDERS_DB_PATH, orders)
+                            else:
+                                order = None
+
+                        if not order:
+                            tg_api_call(token, "answerCallbackQuery", {
+                                "callback_query_id": callback_id,
+                                "text": "Заявка уже обработана или не найдена.",
+                                "show_alert": True
+                            })
+                            continue
+
+                        client_id = str(order.get("userId", "")).strip()
+                        if is_approve:
+                            if client_id:
+                                rec = get_user_record(client_id)
+                                rec["name"] = order.get("name", rec.get("name", ""))
+                                rec["username"] = order.get("username", rec.get("username", ""))
+                                if int(order.get("days", 0)) > 0:
+                                    base_ts = max(time.time(), float(rec.get("unlimitedUntil", 0)))
+                                    rec["unlimitedUntil"] = base_ts + int(order["days"]) * 86400
+                                else:
+                                    add_cr = int(order.get("credits", 1))
+                                    handle_l = str(order.get("handle", "")).lstrip("@").lower()
+                                    if handle_l and handle_l not in [h.lower() for h in rec["unlockedHandles"]]:
+                                        rec["unlockedHandles"].append(handle_l)
+                                        rec["credits"] += max(0, add_cr - 1)
+                                    else:
+                                        rec["credits"] += add_cr
+                                save_user_record(client_id, rec)
+
+                            tg_api_call(token, "answerCallbackQuery", {
+                                "callback_query_id": callback_id,
+                                "text": "✅ Оплата подтверждена! Доступ открыт клиенту.",
+                                "show_alert": False
+                            })
+                            if cb_message_id:
+                                tg_api_call(token, "editMessageText", {
+                                    "chat_id": chat_id,
+                                    "message_id": cb_message_id,
+                                    "text": (
+                                        f"✅ <b>ОПЛАТА ПОДТВЕРЖДЕНА</b>\n"
+                                        f"Заказ: <code>#{order_id}</code>\n"
+                                        f"Клиент: {order.get('name')} (@{order.get('username')})\n"
+                                        f"Тариф: <b>{order.get('planTitle')}</b> — <b>{order.get('amount')} ₸</b>\n"
+                                        f"Разбор: @{order.get('handle')}"
+                                    ),
+                                    "parse_mode": "HTML"
+                                })
+                            if client_id.isdigit():
+                                tg_api_call(token, "sendMessage", {
+                                    "chat_id": int(client_id),
+                                    "text": (
+                                        f"🎉 <b>Оплата подтверждена! Доступ открыт!</b>\n\n"
+                                        f"Тариф: <b>{order.get('planTitle')}</b>\n"
+                                        f"Профиль: @{order.get('handle')}\n\n"
+                                        f"Нажмите кнопку ниже, чтобы открыть полный разбор и отправить готовый PDF прямо сюда в чат 👇"
+                                    ),
+                                    "parse_mode": "HTML",
+                                    "reply_markup": {
+                                        "inline_keyboard": [
+                                            [{"text": "🚀 Открыть полный разбор + PDF", "web_app": {"url": app_url}}]
+                                        ]
+                                    }
+                                })
+                        else:
+                            tg_api_call(token, "answerCallbackQuery", {
+                                "callback_query_id": callback_id,
+                                "text": "❌ Заявка отклонена.",
+                                "show_alert": False
+                            })
+                            if cb_message_id:
+                                tg_api_call(token, "editMessageText", {
+                                    "chat_id": chat_id,
+                                    "message_id": cb_message_id,
+                                    "text": (
+                                        f"❌ <b>ЗАЯВКА ОТКЛОНЕНА</b>\n"
+                                        f"Заказ: <code>#{order_id}</code>\n"
+                                        f"Клиент: {order.get('name')} (@{order.get('username')})\n"
+                                        f"Сумма: {order.get('amount')} ₸"
+                                    ),
+                                    "parse_mode": "HTML"
+                                })
+                            if client_id.isdigit():
+                                tg_api_call(token, "sendMessage", {
+                                    "chat_id": int(client_id),
+                                    "text": (
+                                        f"❌ По заявке <code>#{order_id}</code> оплата пока не найдена.\n\n"
+                                        f"Если вы перевели средства — напишите @johaxzx и приложите чек, всё решим за минуту!"
+                                    ),
+                                    "parse_mode": "HTML"
+                                })
+                        continue
+
                 if not chat_id:
+                    continue
+
+                # Owner command: /stats
+                if not is_callback and user_id == get_owner_id(cfg) and text_in.strip().lower() == "/stats":
+                    with DB_LOCK:
+                        orders = read_json(ORDERS_DB_PATH)
+                        users_db = read_json(USERS_DB_PATH)
+                    total_orders = len(orders)
+                    approved = [o for o in orders.values() if o.get("status") == "approved"]
+                    pending = [o for o in orders.values() if o.get("status") == "pending"]
+                    revenue = sum(int(o.get("amount", 0)) for o in approved)
+                    tg_api_call(token, "sendMessage", {
+                        "chat_id": chat_id,
+                        "text": (
+                            f"📊 <b>Статистика TargetPro AI PRO</b>\n\n"
+                            f"👥 Клиентов в базе: <b>{len(users_db)}</b>\n"
+                            f"🧾 Всего заявок: <b>{total_orders}</b>\n"
+                            f"✅ Оплачено: <b>{len(approved)}</b>\n"
+                            f"⏳ В ожидании: <b>{len(pending)}</b>\n"
+                            f"💰 Выручка: <b>{revenue:,} ₸</b>"
+                        ).replace(",", " "),
+                        "parse_mode": "HTML"
+                    })
                     continue
 
                 log_lead(f"BOT_USER: {first_name} (user:{username} id:{user_id}) | Msg: {text_in}")

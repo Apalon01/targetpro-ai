@@ -338,6 +338,109 @@
 
     .hidden { display: none !important; }
 
+    /* Freemium Paywall & Kaspi Checkout */
+    .pro-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 800;
+      background: var(--bg-soft);
+      color: var(--accent);
+      border: 1px solid var(--border-accent);
+      cursor: pointer;
+    }
+    .pro-pill.locked {
+      background: #FEF3C7;
+      color: #92400E;
+      border-color: #FCD34D;
+    }
+    .paywall-wrapper {
+      position: relative;
+      margin-top: 18px;
+    }
+    .paywall-blur {
+      filter: blur(6px);
+      pointer-events: none;
+      user-select: none;
+      opacity: 0.55;
+      max-height: 460px;
+      overflow: hidden;
+    }
+    .paywall-overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+      padding-top: 24px;
+      background: linear-gradient(180deg, rgba(248,250,252,0.35) 0%, rgba(248,250,252,0.92) 45%, rgba(248,250,252,0.98) 100%);
+      border-radius: 20px;
+      z-index: 10;
+    }
+    .paywall-card {
+      background: var(--bg-card);
+      border: 2px solid var(--accent);
+      border-radius: 22px;
+      padding: 24px 20px;
+      max-width: 680px;
+      width: 100%;
+      box-shadow: 0 20px 45px -15px rgba(13, 148, 136, 0.25);
+      text-align: center;
+    }
+    .plan-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 12px;
+      margin: 18px 0 12px;
+    }
+    .plan-card {
+      background: var(--bg-main);
+      border: 1.5px solid var(--border-soft);
+      border-radius: 16px;
+      padding: 16px 12px;
+      cursor: pointer;
+      transition: all 0.18s ease;
+      position: relative;
+      text-align: left;
+    }
+    .plan-card:hover {
+      border-color: var(--accent);
+      transform: translateY(-2px);
+    }
+    .plan-card.popular {
+      background: var(--bg-soft);
+      border-color: var(--accent);
+    }
+    .plan-badge {
+      position: absolute;
+      top: -10px;
+      right: 10px;
+      background: var(--accent);
+      color: #fff;
+      font-size: 10px;
+      font-weight: 800;
+      padding: 3px 8px;
+      border-radius: 999px;
+      text-transform: uppercase;
+    }
+    .plan-price {
+      font-size: 22px;
+      font-weight: 800;
+      color: var(--text-main);
+      margin: 4px 0 6px;
+    }
+    .kaspi-box {
+      background: #FEF2F2;
+      border: 1px solid #FECACA;
+      border-radius: 14px;
+      padding: 14px;
+      margin: 14px 0;
+      text-align: left;
+    }
+
     @media (max-width: 640px) {
       .container { padding: 0 12px; }
       .card { padding: 18px 14px; border-radius: 16px; margin-top: 14px; }
@@ -368,7 +471,8 @@
         </div>
       </div>
 
-      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+      <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+        <button id="proStatusPill" onclick="openPaywallModal()" class="pro-pill locked hidden">🔒 PRO от 1 990 ₸</button>
         <button id="printBtn" onclick="downloadReportPdf(this)" class="btn-soft hidden" style="font-weight:700; color:var(--accent);">📄 Получить PDF в чат бота</button>
       </div>
     </div>
@@ -782,10 +886,15 @@
       }
 
       setProgress(100, `Готово: ${targetData.shortName}`);
-      window.lastAnalysisReport = { targetData, smmDigital, handle: profileData.handle };
+      window.lastAnalysisReport = { targetData, smmDigital, handle: profileData.handle, nicheKey: nicheKeyForSmm };
+      await fetchUserProStatus(profileData.handle);
       renderCompleteReport(targetData, smmDigital, profileData.handle, nicheKeyForSmm);
 
-      document.getElementById('printBtn').classList.remove('hidden');
+      const printBtn = document.getElementById('printBtn');
+      if (printBtn) {
+        printBtn.classList.remove('hidden');
+        printBtn.innerHTML = window.userProState?.isPro ? '📄 Получить PDF в чат бота' : '🔒 Открыть полный план + PDF';
+      }
       document.getElementById('resultSection').scrollIntoView({ behavior: 'smooth' });
     }
 
@@ -863,7 +972,7 @@
                   <div style="font-size:26px; font-weight:800; color:var(--accent);">${smm.score}%</div>
                 </div>
                 <button onclick="downloadReportPdf(this)" class="btn-primary no-print" style="padding:10px 16px; font-size:13px;">
-                  📄 Получить PDF в чат бота
+                  ${window.userProState?.isPro ? '📄 Получить PDF в чат бота' : '🔒 Открыть полный разбор + PDF'}
                 </button>
               </div>
           </div>
@@ -906,6 +1015,10 @@
             </ul>
           </div>
         </div>
+
+        <div id="proLockedArea" class="${window.userProState?.isPro ? '' : 'paywall-wrapper'}">
+          ${window.userProState?.isPro ? '' : buildPaywallOverlayHtml(handle)}
+          <div class="${window.userProState?.isPro ? '' : 'paywall-blur'}">
 
         <!-- 1. СОВЕТЫ SMM-СПЕЦИАЛИСТА -->
         <div class="card">
@@ -1090,6 +1203,19 @@
             `).join('')}
           </div>
         </div>
+
+        <!-- АПСЕЛЛ НА ТАРГЕТ ПОД КЛЮЧ -->
+        <div class="card-accent no-print" style="text-align:center;">
+          <span class="badge">🔥 Услуга под ключ</span>
+          <h2 style="margin-top:8px;">Хотите, чтобы мы сами настроили таргет и привели заявки?</h2>
+          <p class="muted" style="max-width:560px; margin:8px auto 16px;">
+            Команда <strong>@imamaliev.ads</strong> возьмёт на себя запуск рекламы, офферы, креативы и поток горячих клиентов в ваш WhatsApp.
+          </p>
+          <a href="https://t.me/johaxzx" target="_blank" class="btn-primary">💬 Обсудить запуск в Telegram</a>
+        </div>
+
+          </div>
+        </div>
       `;
     }
 
@@ -1114,6 +1240,13 @@
       const apiBase = window.location.protocol.startsWith('http') ? '' : 'https://targetpro-ai.onrender.com';
       const analysisData = window.lastAnalysisReport || {};
 
+      // Если полный доступ ещё не открыт — открываем окно оплаты
+      if (window.userProState && !window.userProState.isPro) {
+        if (btn) { btn.disabled = false; btn.innerHTML = oldLabel; }
+        openPaywallModal();
+        return;
+      }
+
       try {
         const res = await fetch(`${apiBase}/api/export-pdf`, {
           method: 'POST',
@@ -1125,7 +1258,17 @@
             smmDigital: analysisData.smmDigital
           })
         });
+        if (res.status === 402) {
+          if (btn) { btn.disabled = false; btn.innerHTML = oldLabel; }
+          openPaywallModal();
+          return;
+        }
         const data = await res.json();
+        if (data && data.paymentRequired) {
+          if (btn) { btn.disabled = false; btn.innerHTML = oldLabel; }
+          openPaywallModal();
+          return;
+        }
 
         if (data && data.sentToTelegram) {
           if (btn) btn.innerHTML = '✅ PDF отправлен в чат бота!';
@@ -1261,7 +1404,303 @@
       btn.textContent = '3. Я подписался — Открыть сканер';
     }
 
-    window.addEventListener('DOMContentLoaded', initTelegramGate);
+    // =========================================================================
+    // FREEMIUM PAYWALL & KASPI 1-CLICK APPROVAL
+    // =========================================================================
+    window.userProState = {
+      isPro: false,
+      isOwner: false,
+      isUnlimited: false,
+      credits: 0,
+      kaspiPhone: '+7 700 000 00 00',
+      kaspiName: 'Жахонгир И.',
+      kaspiPayUrl: '',
+      plans: [
+        { id: 'single', shortTitle: '1 разбор', title: '1 полный разбор + PDF', price: 1990, desc: 'Весь план + PDF прямо в чат бота' },
+        { id: 'pack3', shortTitle: '3 разбора', title: 'Пакет «3 разбора»', price: 3990, badge: 'Хит продаж', desc: 'Свой аккаунт + 2 конкурента' },
+        { id: 'month', shortTitle: 'Безлимит / мес', title: 'Безлимит на 30 дней', price: 4990, badge: 'Выгодно', desc: 'Сколько угодно разборов за месяц' }
+      ]
+    };
+    let selectedPlanId = 'pack3';
+    let orderPollTimer = null;
+
+    function getApiBase() {
+      return window.location.protocol.startsWith('http') ? '' : 'https://targetpro-ai.onrender.com';
+    }
+
+    function updateProStatusPill() {
+      const pill = document.getElementById('proStatusPill');
+      if (!pill) return;
+      const st = window.userProState || {};
+      pill.classList.remove('hidden');
+      if (st.isOwner) {
+        pill.className = 'pro-pill';
+        pill.textContent = '👑 Владелец (PRO)';
+      } else if (st.isUnlimited) {
+        pill.className = 'pro-pill';
+        pill.textContent = '⚡ PRO Безлимит';
+      } else if (st.credits > 0) {
+        pill.className = 'pro-pill';
+        pill.textContent = `🎟 Баланс: ${st.credits} разб.`;
+      } else {
+        pill.className = 'pro-pill locked';
+        pill.textContent = '🔒 PRO от 1 990 ₸';
+      }
+    }
+
+    async function fetchUserProStatus(handle = '') {
+      const tgUserId = window.Telegram?.WebApp?.initDataUnsafe?.user?.id || '';
+      try {
+        const res = await fetch(`${getApiBase()}/api/user-status?user_id=${encodeURIComponent(tgUserId)}&handle=${encodeURIComponent(handle)}`);
+        const data = await res.json();
+        if (data && data.ok) {
+          window.userProState = data;
+          updateProStatusPill();
+        }
+      } catch (e) {
+        console.warn('user-status err:', e);
+      }
+    }
+
+    function buildPaywallOverlayHtml(handle) {
+      const st = window.userProState || {};
+      const plans = st.plans || [];
+      const creditBtn = (st.credits > 0)
+        ? `<button onclick="unlockWithCredit('${escapeHtml(handle)}', this)" class="btn-primary" style="width:100%; margin-bottom:12px;">
+             🔓 Открыть этот разбор (списать 1 из ${st.credits})
+           </button>`
+        : '';
+
+      return `
+        <div class="paywall-overlay no-print">
+          <div class="paywall-card">
+            <span class="badge">Полный маркетинговый план закрыт</span>
+            <h2 style="margin-top:8px;">Откройте полный разбор @${escapeHtml(handle)} + PDF</h2>
+            <p class="muted" style="margin-top:6px;">
+              Внутри: готовая шапка профиля, киллер-оффер, 3-шаговая воронка в WhatsApp, скрипт продаж, хуки и сценарии Reels + брендированный PDF в чат бота.
+            </p>
+            ${creditBtn}
+            <div class="plan-grid">
+              ${plans.map(p => `
+                <div class="plan-card ${p.id === 'pack3' ? 'popular' : ''}" onclick="openPaywallModal('${p.id}')">
+                  ${p.badge ? `<span class="plan-badge">${escapeHtml(p.badge)}</span>` : ''}
+                  <div style="font-weight:800; font-size:14px;">${escapeHtml(p.shortTitle)}</div>
+                  <div class="plan-price">${Number(p.price).toLocaleString('ru-RU')} ₸</div>
+                  <div class="muted" style="font-size:12px;">${escapeHtml(p.desc)}</div>
+                </div>
+              `).join('')}
+            </div>
+            <button onclick="openPaywallModal('pack3')" class="btn-primary" style="width:100%; margin-top:6px; padding:14px;">
+              💳 Оплатить через Kaspi и открыть доступ
+            </button>
+          </div>
+        </div>
+      `;
+    }
+
+    async function unlockWithCredit(handle, btn) {
+      const tgUserId = window.Telegram?.WebApp?.initDataUnsafe?.user?.id || '';
+      if (!tgUserId) {
+        openPaywallModal('single');
+        return;
+      }
+      if (btn) { btn.disabled = true; btn.textContent = 'Открываем доступ...'; }
+      try {
+        const res = await fetch(`${getApiBase()}/api/unlock-handle`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ userId: tgUserId, handle: handle })
+        });
+        const data = await res.json();
+        if (data && data.isPro) {
+          window.userProState = data;
+          updateProStatusPill();
+          const r = window.lastAnalysisReport;
+          if (r) {
+            renderCompleteReport(r.targetData, r.smmDigital, r.handle, r.nicheKey);
+            const pb = document.getElementById('printBtn');
+            if (pb) pb.innerHTML = '📄 Получить PDF в чат бота';
+          }
+          return;
+        }
+      } catch (e) {}
+      if (btn) { btn.disabled = false; btn.textContent = 'Открыть этот разбор'; }
+      openPaywallModal('single');
+    }
+
+    function openPaywallModal(planId) {
+      if (planId) selectedPlanId = planId;
+      const modal = document.getElementById('kaspiModalOverlay');
+      if (!modal) return;
+      renderKaspiModalPlans();
+      const statusBox = document.getElementById('kaspiOrderStatus');
+      if (statusBox) { statusBox.classList.add('hidden'); statusBox.innerHTML = ''; }
+      const submitBtn = document.getElementById('kaspiSubmitBtn');
+      if (submitBtn) { submitBtn.disabled = false; submitBtn.classList.remove('hidden'); }
+      modal.classList.add('active');
+    }
+
+    function closePaywallModal() {
+      const modal = document.getElementById('kaspiModalOverlay');
+      if (modal) modal.classList.remove('active');
+    }
+
+    function renderKaspiModalPlans() {
+      const st = window.userProState || {};
+      const plans = st.plans || [];
+      const wrap = document.getElementById('kaspiPlansList');
+      if (!wrap) return;
+      wrap.innerHTML = plans.map(p => `
+        <div class="plan-card ${p.id === selectedPlanId ? 'popular' : ''}" onclick="selectKaspiPlan('${p.id}')" style="padding:10px 12px; display:flex; justify-content:space-between; align-items:center;">
+          <div>
+            <div style="font-weight:800; font-size:14px;">${escapeHtml(p.title)}</div>
+            <div class="muted" style="font-size:11px;">${escapeHtml(p.desc)}</div>
+          </div>
+          <div style="font-weight:800; font-size:16px; color:var(--accent); white-space:nowrap; margin-left:8px;">${Number(p.price).toLocaleString('ru-RU')} ₸</div>
+        </div>
+      `).join('');
+
+      const activePlan = plans.find(p => p.id === selectedPlanId) || plans[0];
+      const amountEl = document.getElementById('kaspiAmountText');
+      if (amountEl && activePlan) amountEl.textContent = `${Number(activePlan.price).toLocaleString('ru-RU')} ₸`;
+
+      const phoneEl = document.getElementById('kaspiPhoneText');
+      if (phoneEl) phoneEl.textContent = st.kaspiPhone || '+7 700 000 00 00';
+      const nameEl = document.getElementById('kaspiNameText');
+      if (nameEl) nameEl.textContent = st.kaspiName || 'Жахонгир И.';
+      const payLink = document.getElementById('kaspiDirectLink');
+      if (payLink) {
+        if (st.kaspiPayUrl) {
+          payLink.href = st.kaspiPayUrl;
+          payLink.classList.remove('hidden');
+        } else {
+          payLink.classList.add('hidden');
+        }
+      }
+    }
+
+    function selectKaspiPlan(planId) {
+      selectedPlanId = planId;
+      renderKaspiModalPlans();
+    }
+
+    async function submitKaspiOrder() {
+      const btn = document.getElementById('kaspiSubmitBtn');
+      const statusBox = document.getElementById('kaspiOrderStatus');
+      const note = (document.getElementById('kaspiPayerNote')?.value || '').trim();
+      const tgUser = window.Telegram?.WebApp?.initDataUnsafe?.user || {};
+      const handle = (window.lastAnalysisReport?.handle || lastScannedProfile?.handle || 'profile');
+
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ Отправляем заявку...'; }
+
+      try {
+        const res = await fetch(`${getApiBase()}/api/create-order`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            userId: tgUser.id || '',
+            username: tgUser.username || '',
+            name: tgUser.first_name || 'Клиент',
+            plan: selectedPlanId,
+            handle: handle,
+            payerNote: note
+          })
+        });
+        const data = await res.json();
+        if (data && data.ok) {
+          if (btn) btn.classList.add('hidden');
+          if (statusBox) {
+            statusBox.classList.remove('hidden');
+            statusBox.innerHTML = `✅ <strong>Заявка #${escapeHtml(data.orderId)} отправлена!</strong><br/>Проверяем перевод по Kaspi (обычно 1–5 минут). Окно откроет разбор автоматически сразу после подтверждения.`;
+          }
+          startOrderPolling(data.orderId, handle);
+        } else {
+          throw new Error('Order failed');
+        }
+      } catch (e) {
+        if (statusBox) {
+          statusBox.classList.remove('hidden');
+          statusBox.innerHTML = '❌ Не удалось отправить заявку. Попробуйте ещё раз или напишите @johaxzx.';
+        }
+        if (btn) { btn.disabled = false; btn.textContent = '✅ Я оплатил — Открыть доступ'; }
+      }
+    }
+
+    function startOrderPolling(orderId, handle) {
+      if (orderPollTimer) clearInterval(orderPollTimer);
+      let tries = 0;
+      orderPollTimer = setInterval(async () => {
+        tries++;
+        if (tries > 120) { clearInterval(orderPollTimer); return; }
+        try {
+          const res = await fetch(`${getApiBase()}/api/order-status?order_id=${encodeURIComponent(orderId)}`);
+          const data = await res.json();
+          if (data.status === 'approved') {
+            clearInterval(orderPollTimer);
+            await fetchUserProStatus(handle);
+            closePaywallModal();
+            const r = window.lastAnalysisReport;
+            if (r) {
+              renderCompleteReport(r.targetData, r.smmDigital, r.handle, r.nicheKey);
+              const pb = document.getElementById('printBtn');
+              if (pb) pb.innerHTML = '📄 Получить PDF в чат бота';
+            }
+            if (window.Telegram?.WebApp?.showAlert) {
+              window.Telegram.WebApp.showAlert('🎉 Оплата подтверждена! Полный разбор открыт — теперь можно забрать PDF в чат бота!');
+            }
+          } else if (data.status === 'rejected') {
+            clearInterval(orderPollTimer);
+            const statusBox = document.getElementById('kaspiOrderStatus');
+            if (statusBox) {
+              statusBox.innerHTML = '❌ Оплата пока не найдена. Если перевели — напишите @johaxzx с чеком.';
+            }
+            const btn = document.getElementById('kaspiSubmitBtn');
+            if (btn) { btn.disabled = false; btn.classList.remove('hidden'); btn.textContent = 'Отправить заявку повторно'; }
+          }
+        } catch (e) {}
+      }, 3000);
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      initTelegramGate();
+      fetchUserProStatus();
+    });
   </script>
+
+  <!-- МОДАЛЬНОЕ ОКНО ОПЛАТЫ KASPI -->
+  <div id="kaspiModalOverlay" class="modal-backdrop no-print" onclick="if(event.target===this) closePaywallModal()">
+    <div class="modal-card" style="text-align:left; max-width:460px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <h2 style="font-size:19px; margin:0;">💳 Оплата через Kaspi</h2>
+        <button onclick="closePaywallModal()" class="btn-outline" style="padding:4px 10px;">✕</button>
+      </div>
+      <p class="muted" style="font-size:13px; margin-bottom:10px;">Выберите тариф, сделайте перевод и нажмите «Я оплатил»:</p>
+
+      <div id="kaspiPlansList" style="display:flex; flex-direction:column; gap:8px;"></div>
+
+      <div class="kaspi-box">
+        <div style="font-size:12px; font-weight:700; color:#991B1B; margin-bottom:4px;">РЕКВИЗИТЫ ДЛЯ ПЕРЕВОДА (KASPI):</div>
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+          <div>
+            <div id="kaspiPhoneText" style="font-size:18px; font-weight:800; color:#1E293B;">+7 700 000 00 00</div>
+            <div id="kaspiNameText" style="font-size:13px; color:#475569;">Жахонгир И.</div>
+          </div>
+          <button onclick="copyText(this, document.getElementById('kaspiPhoneText').textContent)" class="btn-soft" style="padding:6px 10px; font-size:12px;">Скопировать</button>
+        </div>
+        <div style="margin-top:8px; font-size:13px; color:#1E293B;">
+          Сумма к оплате: <strong id="kaspiAmountText" style="color:#DC2626;">3 990 ₸</strong>
+        </div>
+        <a id="kaspiDirectLink" href="#" target="_blank" class="btn-outline hidden" style="margin-top:8px; display:inline-flex;">Открыть ссылку оплаты Kaspi Pay ↗</a>
+      </div>
+
+      <input id="kaspiPayerNote" type="text" class="input" placeholder="Имя отправителя (например: Асет А.)" style="width:100%; margin-bottom:10px; padding:10px 12px; font-size:13px;" />
+
+      <div id="kaspiOrderStatus" class="subbox-mint hidden" style="font-size:13px; margin-bottom:10px;"></div>
+
+      <button id="kaspiSubmitBtn" onclick="submitKaspiOrder()" class="btn-primary" style="width:100%; padding:13px;">
+        ✅ Я оплатил — Открыть доступ
+      </button>
+    </div>
+  </div>
 </body>
 </html>
